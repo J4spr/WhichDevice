@@ -639,3 +639,1481 @@ footer {
 .result-card-best h3 { font-size: clamp(23px, 3vw, 30px); }
 .result-card-best .result-rank { background: #1d4ed8; color: #fff; }
 .result-best-explanation { margin-top: 14px; font-weight: 600; }
+
+/* Homepage */
+.home-logo {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    color: inherit;
+    text-decoration: none;
+    font-weight: 700;
+}
+
+.home-logo-icon {
+    position: relative;
+    width: 13px;
+    height: 20px;
+    border: 2px solid currentColor;
+    border-radius: 4px;
+}
+
+.home-logo-icon::after {
+    position: absolute;
+    bottom: 2px;
+    left: 50%;
+    width: 4px;
+    height: 2px;
+    border-radius: 2px;
+    background: currentColor;
+    transform: translateX(-50%);
+    content: "";
+}
+
+.home-start {
+    display: inline-block;
+    margin-top: 24px;
+    border: 1px solid #475569;
+    text-decoration: none;
+}
+
+.home-logo:focus-visible,
+.home-start:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 4px;
+}
+
+.home-ad {
+    display: grid;
+    min-height: 160px;
+    place-items: center;
+    border-style: dashed;
+    color: #475569;
+    font-size: 14px;
+    text-align: center;
+}
+
+
+==================== javascript/adblock.js ====================
+
+/* =========================================================
+   ADBLOCK GATE
+   Usage:  adblockGate(() => { ...what should happen next... });
+   - No adblocker detected -> callback runs immediately.
+   - Adblocker detected    -> overlay appears; the visitor can
+     continue after WAIT_SECONDS, or disable the blocker and
+     press "check again". The callback runs either way once
+     they get through.
+   Everything (styles + overlay HTML) is created by this file,
+   so no changes to index.html or style.css are needed.
+========================================================= */
+
+(function () {
+
+    const WAIT_SECONDS = 3;
+
+    let wall = null;
+    let continueBtn = null;
+    let timer = null;
+    let pendingCallback = null;
+    let busy = false;
+    let lastResults = [];
+
+
+    /* ---------- styles + overlay (injected once) ---------- */
+
+    function buildWall() {
+
+        if (wall) return;
+
+        const style = document.createElement("style");
+
+        style.textContent = `
+            #adblock-wall {
+                display: none;
+                position: fixed;
+                inset: 0;
+                z-index: 2147483647;
+                background: rgba(15, 23, 42, 0.95);
+                color: white;
+                align-items: center;
+                justify-content: center;
+                text-align: center;
+                padding: 24px;
+            }
+            #adblock-wall.active { display: flex; }
+            #adblock-wall .abw-box { max-width: 460px; }
+            #adblock-wall h2 { font-size: 26px; margin-bottom: 12px; }
+            #adblock-wall p { color: #cbd5e1; margin-bottom: 8px; }
+            #adblock-wall button {
+                margin: 14px 6px 0;
+                padding: 14px 25px;
+                border: none;
+                border-radius: 11px;
+                font-size: 15px;
+                font-weight: bold;
+                cursor: pointer;
+                background: white;
+                color: #111827;
+            }
+            #adblock-wall #abw-continue {
+                background: transparent;
+                color: white;
+                border: 1px solid #475569;
+            }
+            #adblock-wall #abw-continue:disabled {
+                opacity: 0.5;
+                cursor: not-allowed;
+            }
+            body.adblock-locked { overflow: hidden; }
+        `;
+
+        document.head.appendChild(style);
+
+        wall = document.createElement("div");
+        wall.id = "adblock-wall";
+        wall.setAttribute("role", "dialog");
+        wall.setAttribute("aria-modal", "true");
+
+        wall.innerHTML = `
+            <div class="abw-box">
+                <h2>Please turn off your ad blocker</h2>
+                <p>This site is free thanks to advertising.
+                   Disable your ad blocker for this site to continue
+                   without interruptions.</p>
+                <button type="button" id="abw-recheck">
+                    I've disabled it, check again
+                </button>
+                <button type="button" id="abw-continue" disabled>
+                    Continue anyway (${WAIT_SECONDS})
+                </button>
+            </div>
+        `;
+
+        document.body.appendChild(wall);
+
+        continueBtn = wall.querySelector("#abw-continue");
+
+        wall.querySelector("#abw-recheck")
+            .addEventListener("click", recheck);
+
+        continueBtn.addEventListener("click", () => {
+            if (continueBtn.disabled) return;
+            hideWall();
+            runCallback();
+        });
+    }
+
+
+    /* ---------- detection ---------- */
+
+    // Method 1: bait elements. Filter lists hide elements with common ad names.
+    function baitBlocked() {
+
+        return new Promise(resolve => {
+
+            const baits = [];
+
+            const byClass = document.createElement("div");
+            byClass.className = "ad-placement ad-slot advert advertisement banner-ads";
+            baits.push(byClass);
+
+            const byId = document.createElement("div");
+            byId.id = "google_ads_iframe_1";
+            baits.push(byId);
+
+            baits.forEach(bait => {
+                bait.style.cssText =
+                    "position:absolute;left:-9999px;top:-9999px;width:10px;height:10px;";
+                bait.innerHTML = "&nbsp;";
+                document.body.appendChild(bait);
+            });
+
+            setTimeout(() => {
+
+                const blocked = baits.some(bait => {
+
+                    const cs = window.getComputedStyle(bait);
+
+                    return !bait.offsetParent ||
+                        bait.offsetHeight === 0 ||
+                        cs.display === "none" ||
+                        cs.visibility === "hidden";
+
+                });
+
+                baits.forEach(bait => bait.remove());
+
+                resolve(blocked);
+
+            }, 200);
+
+        });
+
+    }
+
+    // Method 2: bait requests. Some blockers cancel these outright.
+    // We try several URLs because blockers treat them differently.
+    const BAIT_URLS = [
+        "https://partner.googleadservices.com/gampad/cookie.js",
+        "https://adservice.google.com/adsid/integrator.js",
+        "https://ads.pubmatic.com/AdServer/js/showad.js",
+        "https://connect.facebook.net/en_US/fbevents.js",
+        "https://cdn.taboola.com/libtrc/impl.js",
+        "https://widgets.outbrain.com/outbrain.js"
+    ];
+
+    function requestBlocked() {
+
+        return Promise.all(BAIT_URLS.map(url =>
+            fetch(url, { method: "GET", mode: "no-cors", cache: "no-store" })
+                .then(() => false, () => true)
+        )).then(results => results.filter(Boolean).length >= 2);   // 2+ failures, so one flaky URL can't trigger it
+
+    }
+
+    function detect() {
+
+        return Promise
+            .all([baitBlocked(), requestBlocked()])
+            .then(results => {
+
+                // open the browser console (F12) to see which method fired
+                console.log("[adblock] bait element, bait requests:", results);
+
+                lastResults = results;
+
+                return results.some(Boolean);
+
+            });
+
+    }
+
+
+    /* ---------- wall behaviour ---------- */
+
+    function showWall() {
+
+        buildWall();
+        wall.classList.add("active");
+        document.body.classList.add("adblock-locked");
+
+        let left = WAIT_SECONDS;
+
+        continueBtn.disabled = true;
+        continueBtn.textContent = "Continue anyway (" + left + ")";
+
+        clearInterval(timer);
+
+        timer = setInterval(() => {
+
+            left--;
+
+            if (left > 0) {
+                continueBtn.textContent = "Continue anyway (" + left + ")";
+            } else {
+                clearInterval(timer);
+                continueBtn.disabled = false;
+                continueBtn.textContent = "Continue anyway";
+            }
+
+        }, 1000);
+
+    }
+
+    function hideWall() {
+
+        clearInterval(timer);
+
+        if (wall) {
+            wall.classList.remove("active");
+        }
+
+        document.body.classList.remove("adblock-locked");
+
+    }
+
+    function runCallback() {
+
+        const callback = pendingCallback;
+
+        pendingCallback = null;
+
+        if (callback) callback();
+
+    }
+
+    function recheck() {
+
+        detect().then(blocked => {
+
+            if (blocked) {
+                // Blockers often keep their effect on an already-open page
+                // (e.g. hidden elements) until it is reloaded. Reload once so
+                // the new setting applies; progress is restored from
+                // sessionStorage and the check runs again automatically.
+                try {
+                    sessionStorage.setItem("adblockResume", "1");
+                    location.reload();
+                    return;
+                } catch (error) {
+                    showWall();      // reload/storage not possible: restart the wait
+                }
+            } else {
+                hideWall();
+                runCallback();       // blocker is off: carry on
+            }
+
+        });
+
+    }
+
+
+    /* ---------- public function ---------- */
+
+    window.adblockGate = function (onContinue) {
+
+        if (busy) return;            // ignore double clicks while checking
+
+        busy = true;
+        pendingCallback = onContinue;
+
+        detect()
+            .catch(() => false)      // if detection itself fails, don't block
+            .then(blocked => {
+
+                busy = false;
+
+                if (blocked) {
+                    showWall();
+                } else {
+                    runCallback();
+                }
+
+            });
+
+    };
+
+})();
+
+==================== javascript/phones.js ====================
+
+// 58 entries transcribed from the user-provided phone list.
+// Prices are indicative EUR ranges from that list, not live retail quotes.
+// Tags are qualitative matching hints inferred from the provided descriptions.
+window.PHONE_CATALOG = [
+  {
+    "id": 1,
+    "name": "Samsung Galaxy A07",
+    "min": 120,
+    "max": 160,
+    "tags": [
+      "basic"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 2,
+    "name": "Samsung Galaxy A17 4G",
+    "min": 150,
+    "max": 210,
+    "tags": [
+      "basic"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 3,
+    "name": "Samsung Galaxy A17 5G",
+    "min": 170,
+    "max": 230,
+    "tags": [
+      "basic"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 4,
+    "name": "Samsung Galaxy A18 LTE",
+    "min": 150,
+    "max": 220,
+    "tags": [
+      "basic"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 5,
+    "name": "Samsung Galaxy A27 5G",
+    "min": 230,
+    "max": 320,
+    "tags": [
+      "balanced"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 6,
+    "name": "Xiaomi Redmi 15C",
+    "min": 120,
+    "max": 180,
+    "tags": [
+      "battery",
+      "basic"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 7,
+    "name": "Xiaomi Redmi Note 15",
+    "min": 170,
+    "max": 250,
+    "tags": [
+      "balanced"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 8,
+    "name": "Motorola Moto G37 Power",
+    "min": 250,
+    "max": 250,
+    "tags": [
+      "battery"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 9,
+    "name": "Motorola Moto G35 5G",
+    "min": 150,
+    "max": 220,
+    "tags": [
+      "basic"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 10,
+    "name": "Motorola Moto G55 5G",
+    "min": 180,
+    "max": 250,
+    "tags": [
+      "balanced"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 11,
+    "name": "Xiaomi Redmi Note 15 5G",
+    "min": 200,
+    "max": 250,
+    "tags": [
+      "balanced"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 12,
+    "name": "Motorola Moto G86 Power",
+    "min": 220,
+    "max": 250,
+    "tags": [
+      "battery"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 13,
+    "name": "Samsung Galaxy A26 5G",
+    "min": 230,
+    "max": 320,
+    "tags": [
+      "balanced"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 14,
+    "name": "Samsung Galaxy A37 5G",
+    "min": 280,
+    "max": 400,
+    "tags": [
+      "balanced",
+      "longlife"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 15,
+    "name": "Samsung Galaxy A57 5G",
+    "min": 350,
+    "max": 450,
+    "tags": [
+      "balanced",
+      "longlife"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 16,
+    "name": "Google Pixel 9a",
+    "min": 300,
+    "max": 420,
+    "tags": [
+      "camera",
+      "longlife"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 17,
+    "name": "Google Pixel 10a",
+    "min": 400,
+    "max": 550,
+    "tags": [
+      "camera",
+      "longlife"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 18,
+    "name": "Google Pixel 10",
+    "min": 500,
+    "max": 650,
+    "tags": [
+      "camera",
+      "fast"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 19,
+    "name": "Motorola Edge 60 Fusion",
+    "min": 250,
+    "max": 350,
+    "tags": [
+      "battery",
+      "large"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 20,
+    "name": "Motorola Edge 60 Neo",
+    "min": 280,
+    "max": 400,
+    "tags": [
+      "compact",
+      "balanced"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 21,
+    "name": "Nothing Phone (3a)",
+    "min": 250,
+    "max": 350,
+    "tags": [
+      "balanced"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 22,
+    "name": "Nothing Phone (3a) Pro",
+    "min": 350,
+    "max": 450,
+    "tags": [
+      "camera",
+      "balanced"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 23,
+    "name": "Xiaomi Redmi Note 15 Pro 5G",
+    "min": 280,
+    "max": 400,
+    "tags": [
+      "balanced"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 24,
+    "name": "POCO X7 Pro",
+    "min": 300,
+    "max": 450,
+    "tags": [
+      "gaming",
+      "fast"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 25,
+    "name": "OnePlus Nord CE5",
+    "min": 300,
+    "max": 400,
+    "tags": [
+      "battery",
+      "fast"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 26,
+    "name": "Xiaomi 15T",
+    "min": 450,
+    "max": 550,
+    "tags": [
+      "camera",
+      "zoom",
+      "fast"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 27,
+    "name": "Samsung Galaxy S25 FE",
+    "min": 450,
+    "max": 650,
+    "tags": [
+      "camera",
+      "fast"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 28,
+    "name": "Samsung Galaxy S26 FE",
+    "min": 500,
+    "max": 750,
+    "tags": [
+      "fast",
+      "longlife"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 29,
+    "name": "Samsung Galaxy S25",
+    "min": 500,
+    "max": 700,
+    "tags": [
+      "compact",
+      "camera",
+      "fast"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 30,
+    "name": "Samsung Galaxy S26",
+    "min": 650,
+    "max": 750,
+    "tags": [
+      "fast",
+      "camera"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 31,
+    "name": "Google Pixel 10 Pro",
+    "min": 650,
+    "max": 850,
+    "tags": [
+      "camera",
+      "zoom",
+      "fast"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 32,
+    "name": "Motorola Edge 70 Pro",
+    "min": 450,
+    "max": 650,
+    "tags": [
+      "camera",
+      "fast"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 33,
+    "name": "OnePlus 13",
+    "min": 600,
+    "max": 750,
+    "tags": [
+      "gaming",
+      "battery",
+      "fast"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 34,
+    "name": "Xiaomi 17T",
+    "min": 480,
+    "max": 600,
+    "tags": [
+      "camera",
+      "zoom",
+      "fast"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 35,
+    "name": "Fairphone Gen. 6",
+    "min": 500,
+    "max": 600,
+    "tags": [
+      "repair",
+      "longlife"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 36,
+    "name": "Apple iPhone 16",
+    "min": 550,
+    "max": 750,
+    "tags": [
+      "camera",
+      "video",
+      "fast"
+    ],
+    "os": "ios"
+  },
+  {
+    "id": 37,
+    "name": "Samsung Galaxy S26+",
+    "min": 800,
+    "max": 1050,
+    "tags": [
+      "large",
+      "gaming",
+      "fast"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 38,
+    "name": "Samsung Galaxy S26 Ultra",
+    "min": 1000,
+    "max": 1250,
+    "tags": [
+      "large",
+      "camera",
+      "zoom",
+      "fast"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 39,
+    "name": "Google Pixel 11",
+    "min": 800,
+    "max": 1000,
+    "tags": [
+      "camera",
+      "longlife"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 40,
+    "name": "Google Pixel 11 Pro",
+    "min": 850,
+    "max": 1100,
+    "tags": [
+      "camera",
+      "zoom",
+      "fast"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 41,
+    "name": "Google Pixel 11 Pro XL",
+    "min": 950,
+    "max": 1200,
+    "tags": [
+      "large",
+      "camera",
+      "zoom",
+      "fast"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 42,
+    "name": "OnePlus 15",
+    "min": 850,
+    "max": 1100,
+    "tags": [
+      "gaming",
+      "battery",
+      "fast"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 43,
+    "name": "Xiaomi 17",
+    "min": 800,
+    "max": 1000,
+    "tags": [
+      "fast"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 44,
+    "name": "Nothing Phone (3)",
+    "min": 750,
+    "max": 900,
+    "tags": [
+      "fast"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 45,
+    "name": "Apple iPhone 17",
+    "min": 950,
+    "max": 1150,
+    "tags": [
+      "camera",
+      "video",
+      "fast"
+    ],
+    "os": "ios"
+  },
+  {
+    "id": 46,
+    "name": "Apple iPhone 17 Pro",
+    "min": 1100,
+    "max": 1400,
+    "tags": [
+      "camera",
+      "video",
+      "fast"
+    ],
+    "os": "ios"
+  },
+  {
+    "id": 47,
+    "name": "Apple iPhone 17 Pro Max",
+    "min": 1200,
+    "max": 1500,
+    "tags": [
+      "large",
+      "camera",
+      "video",
+      "battery",
+      "fast"
+    ],
+    "os": "ios"
+  },
+  {
+    "id": 48,
+    "name": "Samsung Galaxy XCover7",
+    "min": 200,
+    "max": 300,
+    "tags": [
+      "rugged"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 49,
+    "name": "Samsung Galaxy Z Flip7",
+    "min": 750,
+    "max": 1000,
+    "tags": [
+      "fold",
+      "compact"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 50,
+    "name": "Samsung Galaxy Z Fold7",
+    "min": 1300,
+    "max": 1800,
+    "tags": [
+      "fold",
+      "large",
+      "fast"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 51,
+    "name": "Samsung Galaxy Z Flip8",
+    "min": 800,
+    "max": 1100,
+    "tags": [
+      "fold",
+      "compact"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 52,
+    "name": "Samsung Galaxy Z Fold8",
+    "min": 1500,
+    "max": 2000,
+    "tags": [
+      "fold",
+      "large",
+      "fast"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 53,
+    "name": "Apple iPhone 18 Pro",
+    "min": 1400,
+    "max": 1600,
+    "tags": [
+      "camera",
+      "video",
+      "fast"
+    ],
+    "os": "ios"
+  },
+  {
+    "id": 54,
+    "name": "Apple iPhone 18 Pro Max",
+    "min": 1600,
+    "max": 1850,
+    "tags": [
+      "large",
+      "camera",
+      "video",
+      "fast"
+    ],
+    "os": "ios"
+  },
+  {
+    "id": 55,
+    "name": "Google Pixel 10a 256 GB",
+    "min": 450,
+    "max": 600,
+    "tags": [
+      "camera",
+      "longlife",
+      "storage"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 56,
+    "name": "Samsung Galaxy A57 256 GB",
+    "min": 400,
+    "max": 500,
+    "tags": [
+      "balanced",
+      "longlife",
+      "storage"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 57,
+    "name": "Motorola Edge 60 Neo 256 GB",
+    "min": 280,
+    "max": 400,
+    "tags": [
+      "compact",
+      "balanced",
+      "storage"
+    ],
+    "os": "android"
+  },
+  {
+    "id": 58,
+    "name": "Fairphone Gen. 6 256 GB",
+    "min": 500,
+    "max": 600,
+    "tags": [
+      "repair",
+      "longlife",
+      "storage"
+    ],
+    "os": "android"
+  }
+];
+
+==================== javascript/script.js ====================
+
+const steps = document.querySelectorAll(".step");
+const nextButtons = document.querySelectorAll(".next-btn");
+const backButtons = document.querySelectorAll(".back-btn");
+
+let currentStep = 0;
+
+
+/* =========================
+   SAVE / RESTORE PROGRESS
+   (so a page reload, e.g. after changing
+   adblocker settings, doesn't lose answers)
+========================= */
+
+const STORAGE_KEY = "phoneFinderProgress";
+const ALL_INPUTS = 'input[type="radio"], input[type="checkbox"]';
+
+function saveProgress() {
+
+    try {
+
+        const answers = {};
+
+        document.querySelectorAll(ALL_INPUTS).forEach(input => {
+
+            if (input.checked) {
+
+                if (!answers[input.name]) {
+                    answers[input.name] = [];
+                }
+
+                answers[input.name].push(input.value);
+
+            }
+
+        });
+
+        sessionStorage.setItem(
+            STORAGE_KEY,
+            JSON.stringify({ step: currentStep, answers: answers })
+        );
+
+    } catch (error) {
+        /* storage not available: ignore */
+    }
+
+}
+
+function restoreProgress() {
+
+    try {
+
+        const saved =
+            JSON.parse(sessionStorage.getItem(STORAGE_KEY));
+
+        if (!saved) return;
+
+        document.querySelectorAll(ALL_INPUTS).forEach(input => {
+
+            const values = saved.answers[input.name] || [];
+
+            input.checked = values.includes(input.value);
+
+        });
+
+        if (saved.step >= 0 && saved.step < steps.length) {
+            currentStep = saved.step;
+        }
+
+    } catch (error) {
+        /* nothing saved or unreadable: start fresh */
+    }
+
+}
+
+
+/* =========================
+   SHOW STEP
+========================= */
+
+function showStep(index) {
+
+    steps.forEach((step, stepIndex) => {
+
+        step.classList.toggle(
+            "active",
+            stepIndex === index
+        );
+
+    });
+
+
+    updateProgress();
+
+    saveProgress();
+
+
+    window.scrollTo({
+        top: 0,
+        behavior: "smooth"
+    });
+
+}
+
+
+/* =========================
+   PROGRESS BAR
+========================= */
+
+function updateProgress() {
+
+    const questionSteps = 11;
+
+    const progressBars =
+        document.querySelectorAll(".progress-fill");
+
+
+    progressBars.forEach((bar, index) => {
+
+        const percentage =
+            ((index + 1) / questionSteps) * 100;
+
+        bar.style.width = percentage + "%";
+
+    });
+
+}
+
+
+/* =========================
+   CHECK ANSWER
+========================= */
+
+function hasAnswer(step) {
+
+    const inputs =
+        step.querySelectorAll(
+            'input[type="radio"], input[type="checkbox"]'
+        );
+
+
+    if (inputs.length === 0) {
+        return true;
+    }
+
+
+    return [...inputs].some(input => input.checked);
+
+}
+
+
+/* =========================
+   ERROR MESSAGE
+========================= */
+
+function showError(step) {
+
+    let error =
+        step.querySelector(".error-message");
+
+
+    if (!error) {
+
+        error = document.createElement("p");
+
+        error.className = "error-message";
+
+        error.textContent =
+            "Please select an answer before continuing.";
+
+
+        const questionCard =
+            step.querySelector(".question-card");
+
+
+        questionCard.appendChild(error);
+
+    }
+
+}
+
+
+function removeError(step) {
+
+    const error =
+        step.querySelector(".error-message");
+
+
+    if (error) {
+        error.remove();
+    }
+
+}
+
+
+/* =========================
+   NEXT BUTTONS
+========================= */
+
+nextButtons.forEach(button => {
+
+    button.addEventListener("click", () => {
+
+        const current =
+            steps[currentStep];
+
+
+        if (!hasAnswer(current)) {
+
+            showError(current);
+
+            return;
+
+        }
+
+
+        removeError(current);
+
+
+        /* Go to the next step (only after the adblock check passes) */
+
+        const goNext = () => {
+
+            if (currentStep < steps.length - 1) {
+
+                currentStep++;
+
+                showStep(currentStep);
+
+            }
+
+        };
+
+
+        if (typeof window.adblockGate === "function") {
+
+            window.adblockGate(goNext);
+
+        } else {
+
+            goNext();   // adblock.js not loaded: behave as before
+
+        }
+
+    });
+
+});
+
+
+/* =========================
+   BACK BUTTONS
+========================= */
+
+backButtons.forEach(button => {
+
+    button.addEventListener("click", () => {
+
+        if (currentStep > 0) {
+
+            currentStep--;
+
+            showStep(currentStep);
+
+        }
+
+    });
+
+});
+
+
+/* =========================
+   REMOVE ERROR AFTER ANSWER
+========================= */
+
+document.querySelectorAll(
+    'input[type="radio"], input[type="checkbox"]'
+).forEach(input => {
+
+    input.addEventListener("change", () => {
+
+        removeError(
+            input.closest(".step")
+        );
+
+        saveProgress();
+
+    });
+
+});
+
+
+/* =========================
+   FORM SUBMIT
+========================= */
+
+document
+    .getElementById("phoneForm")
+    .addEventListener("submit", function(event) {
+
+        event.preventDefault();
+
+        showPhoneRecommendations();
+
+    });
+
+
+/* Start */
+
+restoreProgress();
+
+showStep(currentStep);
+
+
+/* After the adblock "check again" reload: check again and continue if OK */
+
+try {
+
+    if (sessionStorage.getItem("adblockResume") === "1") {
+
+        sessionStorage.removeItem("adblockResume");
+
+        if (typeof window.adblockGate === "function") {
+
+            window.adblockGate(() => {
+
+                if (currentStep < steps.length - 1) {
+
+                    currentStep++;
+
+                    showStep(currentStep);
+
+                }
+
+            });
+
+        }
+
+    }
+
+} catch (error) {
+    /* storage not available: ignore */
+}
+
+/* =========================
+   PHONE RECOMMENDATIONS
+   ========================= */
+const phoneResults = document.getElementById("phone-results");
+const resultsList = document.getElementById("results-list");
+const resultsSummary = document.getElementById("results-summary");
+const questionnaire = document.getElementById("phoneForm");
+
+function selectedValue(name) {
+    return document.querySelector('input[name="' + name + '"]:checked')?.value || "";
+}
+
+function selectedValues(name) {
+    return [...document.querySelectorAll('input[name="' + name + '"]:checked')].map(input => input.value);
+}
+
+function phoneMatch(phone, answers) {
+    const tags = new Set(phone.tags);
+    let score = 0;
+    const reasons = [];
+    const reward = (condition, points, reason) => {
+        if (condition) { score += points; if (reason) reasons.push(reason); }
+    };
+
+    reward(answers.performance === "basic" && (tags.has("basic") || tags.has("balanced")), 4, "Suitable for everyday tasks");
+    reward(answers.performance === "fast" && (tags.has("fast") || tags.has("balanced")), 5, "Responsive everyday performance");
+    reward(answers.performance === "maximum" && (tags.has("fast") || tags.has("gaming")), 8, "Performance-oriented option");
+
+    reward(answers.usage.includes("gaming") && tags.has("gaming"), 9, "Good fit for gaming");
+    reward(answers.usage.includes("gaming") && tags.has("fast"), 3);
+    reward(answers.usage.includes("work") && (tags.has("large") || tags.has("fast") || tags.has("storage")), 4, "Useful for multitasking");
+    reward(answers.usage.includes("social") && (tags.has("camera") || tags.has("video") || tags.has("balanced")), 3, "Suited to social media");
+
+    reward(answers.camera === "photography" && tags.has("camera"), 9, "Camera-focused choice");
+    reward(answers.camera === "social" && (tags.has("camera") || tags.has("video")), 5, "Good for photos and videos");
+    reward(answers.zoom === "important" && tags.has("zoom"), 8, "Zoom-focused option");
+    reward(answers.zoom === "maybe" && tags.has("zoom"), 2);
+
+    reward(answers.battery === "multi-day" && tags.has("battery"), 9, "Battery-focused choice");
+    reward(answers.battery === "full-day" && tags.has("battery"), 4, "Battery emphasis");
+    reward(answers.durability === "outdoors" && tags.has("rugged"), 12, "Rugged design");
+    reward(answers.durability === "drops" && (tags.has("rugged") || tags.has("repair")), 4, "Durability or repairability emphasis");
+    reward(answers.phone_lifetime === "5+" && (tags.has("longlife") || tags.has("repair")), 8, "Long-term use emphasis");
+    reward(answers.phone_lifetime === "3-4" && tags.has("longlife"), 3);
+
+    reward(answers.size === "compact" && tags.has("compact"), 8, "Compact design");
+    reward(answers.size === "large" && (tags.has("large") || tags.has("fold")), 7, "Large-screen option");
+    reward(answers.size === "standard" && !tags.has("large") && !tags.has("fold"), 2);
+
+    // Break close ties in favor of a lower indicative starting price.
+    score += Math.max(0, 2 - phone.min / 1000);
+    return { ...phone, score, reasons: [...new Set(reasons)].slice(0, 3) };
+}
+
+function showPhoneRecommendations() {
+    const answers = {
+        budget: selectedValue("budget"),
+        phone_lifetime: selectedValue("phone_lifetime"),
+        usage: selectedValues("usage"),
+        performance: selectedValue("performance"),
+        camera: selectedValue("camera"),
+        zoom: selectedValue("zoom"),
+        battery: selectedValue("battery"),
+        durability: selectedValue("durability"),
+        size: selectedValue("size"),
+        current_os: selectedValue("current_os"),
+        switch_os: selectedValue("switch_os")
+    };
+    const maxBudget = { under250: 250, "250-450": 450, "450-750": 750, premium: Infinity }[answers.budget] ?? Infinity;
+    const catalog = Array.isArray(window.PHONE_CATALOG) ? window.PHONE_CATALOG : [];
+    const eligible = catalog.filter(phone => {
+        if (phone.min > maxBudget) return false;
+        if (answers.switch_os === "no" && ["ios", "android"].includes(answers.current_os)) {
+            return phone.os === answers.current_os;
+        }
+        return true;
+    });
+    const matches = eligible.map(phone => phoneMatch(phone, answers))
+        .sort((a, b) => b.score - a.score || a.min - b.min);
+    const top = matches.slice(0, 3);
+
+    resultsList.replaceChildren();
+    if (top.length === 0) {
+        const empty = document.createElement("p");
+        empty.textContent = "No phones match your budget and operating-system requirements. Try changing one of those answers.";
+        resultsList.appendChild(empty);
+    }
+    top.forEach((phone, index) => {
+        const card = document.createElement("article");
+        card.className = index === 0 ? "result-card result-card-best" : "result-card";
+        const title = document.createElement("h3");
+        title.textContent = phone.name;
+        const price = document.createElement("p");
+        price.className = "result-price";
+        price.textContent = phone.min === phone.max ? "Around €" + phone.min : "€" + phone.min + "–€" + phone.max;
+        const rank = document.createElement("span");
+        rank.className = "result-rank";
+        rank.textContent = index === 0 ? "★ Our top recommendation" : "Alternative #" + index;
+        const details = document.createElement("p");
+        details.textContent = phone.reasons.length ? phone.reasons.join(" · ") : "Matches your budget and OS preferences";
+        card.append(rank, title, price, details);
+        if (index === 0) {
+            const explanation = document.createElement("p");
+            explanation.className = "result-best-explanation";
+            explanation.textContent = "This phone scored highest for your answers among the models within your budget and OS preference.";
+            card.appendChild(explanation);
+        }
+        resultsList.appendChild(card);
+    });
+    resultsSummary.textContent = top.length ? "We picked your best match" + (top.length > 1 ? " and " + (top.length - 1) + " alternative" + (top.length > 2 ? "s" : "") : "") + " from " + eligible.length + " eligible phones." : "No matching phones found. Change your budget or OS preference to see recommendations.";
+    questionnaire.hidden = true;
+    phoneResults.hidden = false;
+    phoneResults.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+document.getElementById("edit-answers").addEventListener("click", () => {
+    phoneResults.hidden = true;
+    questionnaire.hidden = false;
+    currentStep = 0;
+    showStep(currentStep);
+});
