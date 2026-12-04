@@ -94,6 +94,8 @@ function showStep(index) {
     saveProgress();
 
 
+    steps[index].closest("main").scrollTop = 0;
+
     window.scrollTo({
         top: 0,
         behavior: "smooth"
@@ -163,6 +165,7 @@ function showError(step) {
         error = document.createElement("p");
 
         error.className = "error-message";
+        error.setAttribute("role", "alert");
 
         error.textContent =
             "Please select an answer before continuing.";
@@ -175,6 +178,8 @@ function showError(step) {
         questionCard.appendChild(error);
 
     }
+
+    error.scrollIntoView({ block: "center" });
 
 }
 
