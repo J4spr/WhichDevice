@@ -4,6 +4,37 @@ const backButtons = document.querySelectorAll(".back-btn");
 
 let currentStep = 0;
 
+/* The last step is the "finish" page, all the others are questions */
+const FINAL_STEP = steps.length - 1;
+const QUESTION_COUNT = steps.length - 1;
+
+/* Short names shown in the question list on the left */
+const QUESTION_LABELS = [
+    "Budget",
+    "Phone lifespan",
+    "Daily usage",
+    "Speed",
+    "Camera use",
+    "Zoom",
+    "Battery",
+    "Toughness",
+    "Size",
+    "Current phone",
+    "Switching OS"
+];
+
+/* Questions the visitor left without an answer (skipped / jumped away) */
+const skipped = new Set();
+
+const questionList = document.getElementById("question-list");
+const navSummary = document.getElementById("nav-summary");
+const navHint = document.getElementById("nav-hint");
+const quizLayout = document.getElementById("quiz-layout");
+const missingBox = document.getElementById("missing-box");
+const finishIcon = document.getElementById("finish-icon");
+const finishLabel = document.getElementById("finish-label");
+const finishText = document.getElementById("finish-text");
+
 
 /* =========================
    SAVE / RESTORE PROGRESS
@@ -36,7 +67,11 @@ function saveProgress() {
 
         sessionStorage.setItem(
             STORAGE_KEY,
-            JSON.stringify({ step: currentStep, answers: answers })
+            JSON.stringify({
+                step: currentStep,
+                answers: answers,
+                skipped: [...skipped]
+            })
         );
 
     } catch (error) {
@@ -61,6 +96,8 @@ function restoreProgress() {
             input.checked = values.includes(input.value);
 
         });
+
+        (saved.skipped || []).forEach(index => skipped.add(index));
 
         if (saved.step >= 0 && saved.step < steps.length) {
             currentStep = saved.step;
@@ -90,6 +127,10 @@ function showStep(index) {
 
 
     updateProgress();
+
+    renderNav();
+
+    renderFinish();
 
     saveProgress();
 
@@ -168,7 +209,7 @@ function showError(step) {
         error.setAttribute("role", "alert");
 
         error.textContent =
-            "Please select an answer before continuing.";
+            "Please pick an answer to continue, or use “Skip for now” and come back to this question later.";
 
 
         const questionCard =
@@ -225,13 +266,7 @@ nextButtons.forEach(button => {
 
         const goNext = () => {
 
-            if (currentStep < steps.length - 1) {
-
-                currentStep++;
-
-                showStep(currentStep);
-
-            }
+            goToStep(currentStep + 1, { gate: false });
 
         };
 
@@ -259,17 +294,306 @@ backButtons.forEach(button => {
 
     button.addEventListener("click", () => {
 
-        if (currentStep > 0) {
-
-            currentStep--;
-
-            showStep(currentStep);
-
-        }
+        goToStep(currentStep - 1);
 
     });
 
 });
+
+
+/* =========================
+   GO TO A STEP
+   (used by Next, Skip, Back, the question list
+   and the "still open" links on the last page)
+========================= */
+
+function goToStep(target, options) {
+
+    const useGate = !options || options.gate !== false;
+
+    if (target === currentStep || target < 0 || target > FINAL_STEP) {
+        return;
+    }
+
+    const leave = () => {
+
+        /* Leaving a question without an answer = skipped for now */
+        if (currentStep < QUESTION_COUNT && !hasAnswer(steps[currentStep])) {
+            skipped.add(currentStep);
+        }
+
+        removeError(steps[currentStep]);
+
+        currentStep = target;
+
+        showStep(currentStep);
+
+    };
+
+    /* Moving forward goes through the adblock check, like before */
+    if (target > currentStep && useGate && typeof window.adblockGate === "function") {
+
+        window.adblockGate(leave);
+
+    } else {
+
+        leave();
+
+    }
+
+}
+
+
+/* =========================
+   SKIP BUTTONS
+   (added next to every "Next" button)
+========================= */
+
+document.querySelectorAll(".navigation").forEach(navigation => {
+
+    const next = navigation.querySelector(".next-btn");
+
+    if (!next) return;
+
+    const skip = document.createElement("button");
+
+    skip.type = "button";
+    skip.className = "skip-btn";
+    skip.textContent = "Skip for now";
+
+    skip.addEventListener("click", () => {
+        goToStep(currentStep + 1);
+    });
+
+    navigation.insertBefore(skip, next);
+
+});
+
+
+/* =========================
+   QUESTION LIST (LEFT SIDE)
+========================= */
+
+function questionLabel(index) {
+    return QUESTION_LABELS[index] || "Question " + (index + 1);
+}
+
+function missingQuestions() {
+
+    const missing = [];
+
+    for (let i = 0; i < QUESTION_COUNT; i++) {
+        if (!hasAnswer(steps[i])) missing.push(i);
+    }
+
+    return missing;
+
+}
+
+function questionStatus(index) {
+
+    if (hasAnswer(steps[index])) return "done";
+
+    return skipped.has(index) ? "skipped" : "todo";
+
+}
+
+function renderNav() {
+
+    if (!questionList) return;
+
+    const missing = missingQuestions();
+
+    questionList.replaceChildren();
+
+    for (let i = 0; i < QUESTION_COUNT; i++) {
+
+        const status = questionStatus(i);
+
+        const stateText = {
+            done: "Answered",
+            skipped: "Skipped",
+            todo: "Not answered yet"
+        }[status];
+
+        const item = document.createElement("li");
+        const button = document.createElement("button");
+
+        button.type = "button";
+        button.className = "nav-item nav-" + status +
+            (i === currentStep ? " nav-current" : "");
+        button.setAttribute(
+            "aria-label",
+            "Question " + (i + 1) + ": " + questionLabel(i) + " (" + stateText + ")"
+        );
+
+        if (i === currentStep) {
+            button.setAttribute("aria-current", "step");
+        }
+
+        const dot = document.createElement("span");
+        dot.className = "nav-dot";
+        dot.textContent = status === "done" ? "✓" : String(i + 1);
+
+        const title = document.createElement("span");
+        title.className = "nav-title";
+        title.textContent = questionLabel(i);
+
+        const state = document.createElement("span");
+        state.className = "nav-state";
+        state.textContent = status === "done" ? "" : (status === "skipped" ? "Skipped" : "");
+
+        button.append(dot, title, state);
+
+        button.addEventListener("click", () => goToStep(i));
+
+        item.appendChild(button);
+        questionList.appendChild(item);
+
+    }
+
+    /* Last item: the finish page */
+    const finishItem = document.createElement("li");
+    const finishButton = document.createElement("button");
+
+    finishButton.type = "button";
+    finishButton.className = "nav-item nav-finish" +
+        (currentStep === FINAL_STEP ? " nav-current" : "") +
+        (missing.length === 0 ? " nav-done" : "");
+    finishButton.setAttribute("aria-label", "Review and finish");
+
+    if (currentStep === FINAL_STEP) {
+        finishButton.setAttribute("aria-current", "step");
+    }
+
+    const finishDot = document.createElement("span");
+    finishDot.className = "nav-dot";
+    finishDot.textContent = "★";
+
+    const finishTitle = document.createElement("span");
+    finishTitle.className = "nav-title";
+    finishTitle.textContent = "Review & finish";
+
+    finishButton.append(finishDot, finishTitle);
+    finishButton.addEventListener("click", () => goToStep(FINAL_STEP));
+
+    finishItem.appendChild(finishButton);
+    questionList.appendChild(finishItem);
+
+    /* Summary + friendly hint */
+    const answered = QUESTION_COUNT - missing.length;
+
+    navSummary.textContent = answered + " of " + QUESTION_COUNT + " answered";
+
+    if (missing.length === 0) {
+
+        navHint.textContent = "All done, you can find your phone now! 🎉";
+
+    } else {
+
+        navHint.textContent =
+            "Still open: " + missing.map(i => i + 1).join(", ") +
+            ". No rush, you can come back to them anytime. 🙂";
+
+    }
+
+    /* On small screens the list scrolls sideways: keep the current one in view */
+    const current = questionList.querySelector(".nav-current");
+
+    if (current && questionList.scrollWidth > questionList.clientWidth) {
+        questionList.scrollLeft =
+            current.parentElement.offsetLeft - questionList.clientWidth / 2;
+    }
+
+}
+
+
+/* =========================
+   FINISH PAGE: FRIENDLY "STILL OPEN" MESSAGE
+========================= */
+
+function renderFinish() {
+
+    if (!missingBox) return;
+
+    const missing = missingQuestions();
+
+    const findButton =
+        document.querySelector("#phoneForm .find-btn");
+
+    missingBox.replaceChildren();
+
+    if (missing.length === 0) {
+
+        missingBox.hidden = true;
+
+        finishIcon.textContent = "✓";
+        finishLabel.textContent = "Questionnaire complete";
+        finishText.textContent =
+            "You've answered all the questions. " +
+            "We can now find the smartphone that best matches " +
+            "your budget, usage and preferences.";
+
+        findButton.classList.remove("is-disabled");
+        findButton.removeAttribute("aria-disabled");
+
+        return;
+
+    }
+
+    finishIcon.textContent = "!";
+    finishLabel.textContent = "Almost there";
+    finishText.textContent =
+        "Thanks for getting this far! We need an answer to every question " +
+        "to find your best match.";
+
+    findButton.classList.add("is-disabled");
+    findButton.setAttribute("aria-disabled", "true");
+
+    const intro = document.createElement("p");
+
+    intro.className = "missing-intro";
+
+    const strong = document.createElement("strong");
+    strong.textContent = "Almost there! 😊 ";
+
+    intro.append(
+        strong,
+        missing.length === 1
+            ? "One question is still waiting for your answer. Tap it to jump straight there:"
+            : missing.length + " questions are still waiting for your answers. Tap one to jump straight there:"
+    );
+
+    const list = document.createElement("ul");
+
+    list.className = "missing-list";
+
+    missing.forEach(index => {
+
+        const item = document.createElement("li");
+        const link = document.createElement("button");
+
+        link.type = "button";
+        link.className = "missing-link";
+        link.textContent = "Question " + (index + 1) + " · " + questionLabel(index);
+
+        link.addEventListener("click", () => goToStep(index));
+
+        item.appendChild(link);
+        list.appendChild(item);
+
+    });
+
+    const reassurance = document.createElement("p");
+
+    reassurance.className = "missing-note";
+    reassurance.textContent = "Don't worry, all your other answers are saved.";
+
+    missingBox.append(intro, list, reassurance);
+
+    missingBox.hidden = false;
+
+}
 
 
 /* =========================
@@ -285,6 +609,10 @@ document.querySelectorAll(
         removeError(
             input.closest(".step")
         );
+
+        renderNav();
+
+        renderFinish();
 
         saveProgress();
 
@@ -302,6 +630,17 @@ document
     .addEventListener("submit", function(event) {
 
         event.preventDefault();
+
+        /* Every question must be answered before we show results */
+        if (missingQuestions().length > 0) {
+
+            renderFinish();
+
+            missingBox.scrollIntoView({ behavior: "smooth", block: "center" });
+
+            return;
+
+        }
 
         showPhoneRecommendations();
 
@@ -327,13 +666,7 @@ try {
 
             window.adblockGate(() => {
 
-                if (currentStep < steps.length - 1) {
-
-                    currentStep++;
-
-                    showStep(currentStep);
-
-                }
+                goToStep(currentStep + 1, { gate: false });
 
             });
 
@@ -456,6 +789,7 @@ function showPhoneRecommendations() {
     });
     resultsSummary.textContent = top.length ? "We picked your best match" + (top.length > 1 ? " and " + (top.length - 1) + " alternative" + (top.length > 2 ? "s" : "") : "") + " from " + eligible.length + " eligible phones." : "No matching phones found. Change your budget or OS preference to see recommendations.";
     questionnaire.hidden = true;
+    quizLayout.classList.add("show-results");
     phoneResults.hidden = false;
     phoneResults.scrollIntoView({ behavior: "smooth", block: "start" });
 }
@@ -463,6 +797,7 @@ function showPhoneRecommendations() {
 document.getElementById("edit-answers").addEventListener("click", () => {
     phoneResults.hidden = true;
     questionnaire.hidden = false;
+    quizLayout.classList.remove("show-results");
     currentStep = 0;
     showStep(currentStep);
 });

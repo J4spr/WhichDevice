@@ -25,7 +25,19 @@
 </header>
 
 
-<main class="container">
+<main class="container quiz-container">
+
+<div class="quiz-layout" id="quiz-layout">
+
+    <!-- List of questions: shows progress and lets you jump to any question -->
+    <nav class="question-nav" id="question-nav" aria-label="Questions">
+        <h2>Your questions</h2>
+        <p class="nav-summary" id="nav-summary"></p>
+        <ol class="question-list" id="question-list"></ol>
+        <p class="nav-hint" id="nav-hint"></p>
+    </nav>
+
+    <div class="quiz-content">
 
     <form id="phoneForm">
 
@@ -872,9 +884,9 @@
 
             <div class="finish-card">
 
-                <div class="finish-icon">✓</div>
+                <div class="finish-icon" id="finish-icon">✓</div>
 
-                <span class="finish-label">
+                <span class="finish-label" id="finish-label">
                     Questionnaire complete
                 </span>
 
@@ -882,11 +894,14 @@
                     Ready to find your phone?
                 </h2>
 
-                <p>
+                <p id="finish-text">
                     You've answered all the questions.
                     We can now find the smartphone that best matches
                     your budget, usage and preferences.
                 </p>
+
+                <!-- Filled by script.js when questions are still open -->
+                <div class="missing-box" id="missing-box" hidden aria-live="polite"></div>
 
                 <div class="final-buttons">
 
@@ -915,6 +930,9 @@
     <div id="results-list" class="results-grid"></div>
     <p class="results-note">Prices are approximate ranges from the supplied list, not live offers. Matching is based on descriptive categories, not verified technical benchmarks. Some models or variants may require availability checks.</p>
 </section>
+
+    </div><!-- /quiz-content -->
+</div><!-- /quiz-layout -->
 </main>
 
 
