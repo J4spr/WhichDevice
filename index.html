@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>WhichDevice | Smartphone Finder</title>
     <link rel="icon" href="./favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="css/style.css?v=homepage-questionnaire">
+    <link rel="stylesheet" href="css/style.css?v=phone-shopping">
 </head>
 <body>
     <header class="home-hero">
@@ -17,6 +17,7 @@
             <h1>Find the perfect phone for you</h1>
             <p>Answer a few questions about your budget, daily usage, camera needs and preferences.</p>
             <a class="find-btn home-start" href="html/questions.html">Start the questionnaire</a>
+            <a class="back-btn home-start" href="#compare-phones">Browse and compare phones</a>
         </div>
     </header>
 
@@ -24,11 +25,20 @@
         <aside class="question-card home-ad" aria-label="Advertising space">
             Advertisement space
         </aside>
+        <section id="compare-phones" class="home-comparison" aria-labelledby="compare-heading">
+            <div class="results-heading">
+                <h2 id="compare-heading">Compare phones</h2>
+                <p>Find phones that suit your budget and compare up to three side by side. Prices are estimates. Shop links take you to a version we’ve picked for you.</p>
+            </div>
+            <div id="catalog-comparison"></div>
+        </section>
     </main>
 
     <footer>
         <p>Smartphone Finder</p>
         <a href="./html/contact.html">Contact</a>
     </footer>
+    <script src="javascript/phones.js?v=phone-shopping"></script>
+    <script src="javascript/compare.js?v=phone-shopping"></script>
 </body>
 </html>

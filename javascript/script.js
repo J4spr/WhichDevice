@@ -20,7 +20,7 @@ const QUESTION_LABELS = [
     "Toughness",
     "Size",
     "Current phone",
-    "Switching OS"
+    "Switching phone types"
 ];
 
 /* Questions the visitor left without an answer (skipped / jumped away) */
@@ -708,7 +708,7 @@ function phoneMatch(phone, answers) {
 
     reward(answers.usage.includes("gaming") && tags.has("gaming"), 9, "Good fit for gaming");
     reward(answers.usage.includes("gaming") && tags.has("fast"), 3);
-    reward(answers.usage.includes("work") && (tags.has("large") || tags.has("fast") || tags.has("storage")), 4, "Useful for multitasking");
+    reward(answers.usage.includes("work") && (tags.has("large") || tags.has("fast") || tags.has("storage")), 4, "Good for using several apps");
     reward(answers.usage.includes("social") && (tags.has("camera") || tags.has("video") || tags.has("balanced")), 3, "Suited to social media");
 
     reward(answers.camera === "photography" && tags.has("camera"), 9, "Camera-focused choice");
@@ -757,37 +757,11 @@ function showPhoneRecommendations() {
     });
     const matches = eligible.map(phone => phoneMatch(phone, answers))
         .sort((a, b) => b.score - a.score || a.min - b.min);
-    const top = matches.slice(0, 3);
+    mountPhoneComparison(resultsList, matches, true);
+    resultsSummary.textContent = matches.length
+        ? "These phones fit your budget and the type of phone you prefer. Your best match comes first."
+        : "Try changing your budget or the type of phone you’re open to.";
 
-    resultsList.replaceChildren();
-    if (top.length === 0) {
-        const empty = document.createElement("p");
-        empty.textContent = "No phones match your budget and operating-system requirements. Try changing one of those answers.";
-        resultsList.appendChild(empty);
-    }
-    top.forEach((phone, index) => {
-        const card = document.createElement("article");
-        card.className = index === 0 ? "result-card result-card-best" : "result-card";
-        const title = document.createElement("h3");
-        title.textContent = phone.name;
-        const price = document.createElement("p");
-        price.className = "result-price";
-        price.textContent = phone.min === phone.max ? "Around €" + phone.min : "€" + phone.min + "–€" + phone.max;
-        const rank = document.createElement("span");
-        rank.className = "result-rank";
-        rank.textContent = index === 0 ? "★ Our top recommendation" : "Alternative #" + index;
-        const details = document.createElement("p");
-        details.textContent = phone.reasons.length ? phone.reasons.join(" · ") : "Matches your budget and OS preferences";
-        card.append(rank, title, price, details);
-        if (index === 0) {
-            const explanation = document.createElement("p");
-            explanation.className = "result-best-explanation";
-            explanation.textContent = "This phone scored highest for your answers among the models within your budget and OS preference.";
-            card.appendChild(explanation);
-        }
-        resultsList.appendChild(card);
-    });
-    resultsSummary.textContent = top.length ? "We picked your best match" + (top.length > 1 ? " and " + (top.length - 1) + " alternative" + (top.length > 2 ? "s" : "") : "") + " from " + eligible.length + " eligible phones." : "No matching phones found. Change your budget or OS preference to see recommendations.";
     questionnaire.hidden = true;
     quizLayout.classList.add("show-results");
     phoneResults.hidden = false;

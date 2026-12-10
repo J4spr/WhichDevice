@@ -669,7 +669,104 @@ body:has(#phoneForm .step.active > .navigation) footer {
 .result-card-best { grid-column: 1 / -1; border: 2px solid #2563eb; background: #eff6ff; box-shadow: 0 10px 30px rgba(37,99,235,.12); }
 .result-card-best h3 { font-size: clamp(23px, 3vw, 30px); }
 .result-card-best .result-rank { background: #1d4ed8; color: #fff; }
-.result-best-explanation { margin-top: 14px; font-weight: 600; }
+
+.home-comparison {
+    margin-top: 36px;
+}
+
+.comparison-controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+    gap: 16px;
+    padding: 20px;
+}
+
+.comparison-controls label {
+    display: grid;
+    gap: 4px;
+    font-weight: 600;
+}
+
+.comparison-controls input,
+.comparison-controls select {
+    width: 100%;
+    min-width: 0;
+    padding: 9px;
+    border: 1px solid #94a3b8;
+    border-radius: 8px;
+    background: white;
+    color: #111827;
+    font: inherit;
+    font-weight: normal;
+}
+
+.comparison-bar,
+.comparison-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 18px;
+    margin: 16px 0;
+}
+
+.comparison-actions {
+    margin-bottom: 0;
+}
+
+.comparison-actions label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.comparison-bar button:disabled {
+    cursor: default;
+    opacity: .6;
+}
+
+.comparison-table {
+    overflow-x: auto;
+    margin-bottom: 20px;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    background: white;
+}
+
+.comparison-table table {
+    width: 100%;
+    min-width: 450px;
+    border-collapse: collapse;
+}
+
+.comparison-table caption,
+.comparison-table th,
+.comparison-table td {
+    padding: 12px;
+    text-align: left;
+    vertical-align: top;
+}
+
+.comparison-table caption {
+    font-weight: bold;
+}
+
+.comparison-table th,
+.comparison-table td {
+    border-top: 1px solid #e2e8f0;
+}
+
+.comparison-table thead {
+    background: #eff6ff;
+}
+
+.comparison-reasons {
+    margin-top: 8px;
+}
+
+.comparison-offer-note {
+    color: #475569;
+    font-size: 14px;
+}
 
 /* Homepage */
 .home-hero {
