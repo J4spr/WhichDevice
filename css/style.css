@@ -229,6 +229,27 @@ body {
     margin-bottom: 8px;
 }
 
+.contact-email {
+    display: inline-block;
+    margin-top: 8px;
+    padding: 10px 16px;
+    border-radius: 11px;
+    background: #111827;
+    color: white;
+    font-weight: bold;
+    overflow-wrap: anywhere;
+}
+
+.contact-email:hover {
+    background: #273449;
+}
+
+.contact-tip {
+    margin-top: 24px;
+    padding-top: 20px;
+    border-top: 1px solid #e2e8f0;
+}
+
 .helper-text {
     color: #64748b;
 
@@ -507,6 +528,10 @@ footer {
     color: #94a3b8;
 
     font-size: 13px;
+}
+
+footer a {
+    color: #475569;
 }
 
 
