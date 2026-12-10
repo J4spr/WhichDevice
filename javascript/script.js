@@ -756,7 +756,8 @@ function showPhoneRecommendations() {
         return true;
     });
     const matches = eligible.map(phone => phoneMatch(phone, answers))
-        .sort((a, b) => b.score - a.score || a.min - b.min);
+        .sort((a, b) => b.score - a.score || a.min - b.min)
+        .slice(0, 3);
     mountPhoneComparison(resultsList, matches, true);
     resultsSummary.textContent = matches.length
         ? "These phones fit your budget and the type of phone you prefer. Your best match comes first."

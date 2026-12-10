@@ -31,7 +31,7 @@ function phoneElement(tag, content, className) {
 }
 
 function mountPhoneComparison(root, phones, ranked = false) {
-    root.innerHTML = `
+    const filterControls = ranked ? "" : `
         <div class="question-card comparison-controls">
             <label>Search models <input type="search" placeholder="e.g. Galaxy or Pixel"></label>
             <label>Phone type
@@ -41,12 +41,13 @@ function mountPhoneComparison(root, phones, ranked = false) {
             <label>What matters to you? <select data-feature><option value="">Anything</option></select></label>
             <label>Sort by
                 <select data-sort>
-                    <option value="default">${ranked ? "Best match" : "Model name"}</option>
+                    <option value="default">Model name</option>
                     <option value="low">Lowest starting price first</option>
                     <option value="high">Highest starting price first</option>
                 </select>
             </label>
-        </div>
+        </div>`;
+    root.innerHTML = `${filterControls}
         <div class="comparison-bar">
             <p data-count role="status"></p>
             <p data-selection role="status"></p>
@@ -68,15 +69,17 @@ function mountPhoneComparison(root, phones, ranked = false) {
     const tableContainer = root.querySelector("[data-table]");
     const cards = root.querySelector("[data-cards]");
     const selected = new Map();
-    const featureOptions = new Set(phones.flatMap(phone => phone.tags));
     const features = phone => phone.tags.map(tag => phoneFeatures[tag] ?? tag).join(", ");
     const platform = phone => phone.os === "ios" ? "iPhone" : "Android";
     const price = phone => phone.min === phone.max
         ? phoneCurrency.format(phone.min)
         : phoneCurrency.formatRange(phone.min, phone.max);
 
-    for (const [tag, label] of Object.entries(phoneFeatures).sort((a, b) => a[1].localeCompare(b[1]))) {
-        if (featureOptions.has(tag)) feature.add(new Option(label, tag));
+    if (!ranked) {
+        const featureOptions = new Set(phones.flatMap(phone => phone.tags));
+        for (const [tag, label] of Object.entries(phoneFeatures).sort((a, b) => a[1].localeCompare(b[1]))) {
+            if (featureOptions.has(tag)) feature.add(new Option(label, tag));
+        }
     }
 
     function renderSelection() {
@@ -117,7 +120,7 @@ function mountPhoneComparison(root, phones, ranked = false) {
         tableContainer.append(table);
     }
 
-    function renderCards() {
+    function filterCatalog() {
         const query = search.value.trim().toLowerCase();
         const visible = phones.filter(phone =>
             phone.name.toLowerCase().includes(query) &&
@@ -127,11 +130,17 @@ function mountPhoneComparison(root, phones, ranked = false) {
         );
         if (sort.value === "low") visible.sort((a, b) => a.min - b.min);
         if (sort.value === "high") visible.sort((a, b) => b.min - a.min);
-        if (sort.value === "default" && !ranked) visible.sort((a, b) => a.name.localeCompare(b.name));
+        if (sort.value === "default") visible.sort((a, b) => a.name.localeCompare(b.name));
+        return visible;
+    }
 
-        count.textContent = visible.length + " of " + phones.length + " phones";
+    function renderCards() {
+        const visible = ranked ? phones : filterCatalog();
+        count.textContent = ranked
+            ? visible.length + (visible.length === 1 ? " match" : " matches")
+            : visible.length + " of " + phones.length + " phones";
         cards.replaceChildren();
-        if (!visible.length) cards.append(phoneElement("p", "No phones found. Try adjusting your filters."));
+        if (!visible.length && !ranked) cards.append(phoneElement("p", "No phones found. Try adjusting your filters."));
         for (const phone of visible) {
             const best = ranked && phone === phones[0];
             const card = phoneElement("article", "", best ? "result-card result-card-best" : "result-card");
@@ -162,13 +171,15 @@ function mountPhoneComparison(root, phones, ranked = false) {
         renderSelection();
     }
 
-    search.addEventListener("input", renderCards);
-    budget.addEventListener("input", renderCards);
-    for (const select of [os, feature, sort]) select.addEventListener("change", renderCards);
+    if (!ranked) {
+        search.addEventListener("input", renderCards);
+        budget.addEventListener("input", renderCards);
+        for (const select of [os, feature, sort]) select.addEventListener("change", renderCards);
+    }
     clear.addEventListener("click", () => {
         selected.clear();
-        search.focus();
         renderSelection();
+        (search ?? cards.querySelector('input[type="checkbox"]'))?.focus();
     });
     renderCards();
 }
