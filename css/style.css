@@ -657,6 +657,7 @@ body:has(#phoneForm .step.active > .navigation) footer {
 .results-heading h2 { font-size: clamp(28px, 4vw, 40px); margin-bottom: 8px; }
 .results-heading p { color: #475569; }
 .results-edit { margin-top: 14px; padding: 10px 16px; border: 1px solid #cbd5e1; border-radius: 9px; background: white; color: #111827; cursor: pointer; }
+body:not(:has(.quiz-layout.show-results)) .quiz-footer-contact { display: none; }
 .results-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 18px; }
 .result-card { background: white; border: 1px solid #e2e8f0; border-radius: 16px; padding: 24px; box-shadow: 0 5px 18px rgba(15,23,42,.05); }
 .result-card h3 { font-size: 20px; margin: 10px 0 8px; }
@@ -786,6 +787,20 @@ body:has(#phoneForm .step.active > .navigation) footer {
     margin: auto;
 }
 
+.home-nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    margin-bottom: 22px;
+}
+
+.home-contact {
+    padding: 10px 0;
+    color: inherit;
+}
+
 .home-logo {
     display: inline-block;
 
@@ -796,8 +811,6 @@ body:has(#phoneForm .step.active > .navigation) footer {
     border: 1px solid rgba(255, 255, 255, 0.2);
 
     background: rgba(255, 255, 255, 0.1);
-
-    margin-bottom: 22px;
 
     font-size: 14px;
 }
@@ -855,6 +868,7 @@ body:has(#phoneForm .step.active > .navigation) footer {
 }
 
 .home-logo:focus-visible,
+.home-contact:focus-visible,
 .home-start:focus-visible {
     outline: 2px solid #fff;
     outline-offset: 4px;
