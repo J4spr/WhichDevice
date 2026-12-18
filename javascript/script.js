@@ -8,21 +8,6 @@ let currentStep = 0;
 const FINAL_STEP = steps.length - 1;
 const QUESTION_COUNT = steps.length - 1;
 
-/* Short names shown in the question list on the left */
-const QUESTION_LABELS = [
-    "Budget",
-    "Phone lifespan",
-    "Daily usage",
-    "Speed",
-    "Camera use",
-    "Zoom",
-    "Battery",
-    "Toughness",
-    "Size",
-    "Current phone",
-    "Switching phone types"
-];
-
 /* Questions the visitor left without an answer (skipped / jumped away) */
 const skipped = new Set();
 
@@ -375,7 +360,7 @@ document.querySelectorAll(".navigation").forEach(navigation => {
 ========================= */
 
 function questionLabel(index) {
-    return QUESTION_LABELS[index] || "Question " + (index + 1);
+    return steps[index].querySelector(".section-header h2").textContent.trim() || "Question " + (index + 1);
 }
 
 function missingQuestions() {
